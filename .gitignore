@@ -1,0 +1,19 @@
+# Environment
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.env
+
+# Data: large and reproducible from manifests. Manifests and reference templates ARE committed.
+data/raw/
+data/interim/
+data/processed/
+
+# Generated outputs
+outputs/experiments/
+outputs/reports/
+outputs/charts/
+outputs/logs/

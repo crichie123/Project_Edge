@@ -1,0 +1,19 @@
+# Reviewed corporate-action fixes (spec v1.1 §3.0.4). One entry per event, each with a source.
+#
+# kind: split_bonus  -> factor multiplies pre-ex prices; positions: qty / factor, price levels * factor
+# kind: demerger     -> factor multiplies pre-ex prices; positions keep qty, cash credited
+#                       qty * prior close * (1 - factor) (spun-off shares assumed sold at that value)
+# kind: skip         -> reject an MCP action (e.g. a preference-share bonus carrying an equity factor)
+#
+# Example (commented out until reviewed):
+# - symbol: TVSMOTOR
+#   ex_date: 2025-08-25
+#   kind: skip
+#   source: "Bonus of NCRPS, not equity shares; MCP factor 0.2 but no equity price change (2026-12-25 study)"
+# - symbol: RAYMOND
+#   ex_date: 2025-05-14
+#   effective_date: 2025-05-28           # optional: date the price actually broke, if different
+#   kind: demerger
+#   factor: 0.0                          # fill from the scheme ratio / NSE circular
+#   source: "NSE circular <ref>"
+overrides: []

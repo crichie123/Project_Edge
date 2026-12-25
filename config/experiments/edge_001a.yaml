@@ -1,0 +1,5 @@
+experiment_id: EDGE-001A
+hypothesis: >
+  A fresh 20-session closing breakout above a rising 200-session EMA, with ATR stops and a 63-session
+  maximum hold, earns positive net expectancy on the point-in-time Nifty LargeMidcap 250 after costs.
+overrides: {}

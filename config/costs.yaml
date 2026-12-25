@@ -1,0 +1,35 @@
+# Date-effective Indian equity DELIVERY cost model (spec §9).
+#
+# STATUS: every rate below is a research approximation with verified: false. Before any result is used
+# for an acceptance decision, check each against the cited circular/notification and set verified: true
+# with the verification date. Until then reports label the cost model "approximate".
+#
+# Rates are fractions of trade value unless noted. Windows: from inclusive, to inclusive (null = open).
+
+statutory:
+  stt:                                   # Securities Transaction Tax, delivery, both sides
+    - {from: 2013-06-01, to: null, buy: 0.001, sell: 0.001,
+       source: "Finance Act 2013 (delivery STT 0.1% each side)", verified: false}
+  stamp_duty:                            # buy side only
+    - {from: 2020-07-01, to: null, buy: 0.00015, sell: 0.0,
+       source: "Indian Stamp Act amendment (uniform 0.015% on delivery purchases)", verified: false}
+  exchange_txn:                          # NSE transaction charge
+    - {from: 2013-01-01, to: 2024-09-30, buy: 0.0000325, sell: 0.0000325,
+       source: "NSE circulars; approximate, the rate changed several times in this window", verified: false}
+    - {from: 2024-10-01, to: null, buy: 0.0000297, sell: 0.0000297,
+       source: "NSE circular on SEBI uniform-charges directive, Oct 2024", verified: false}
+  sebi_fee:                              # INR 10 per crore
+    - {from: 2013-01-01, to: null, buy: 0.000001, sell: 0.000001,
+       source: "SEBI turnover fee INR 10/crore", verified: false}
+  gst:                                   # on brokerage, exchange charges, SEBI fee, DP charge
+    - {from: 2017-07-01, to: null, rate: 0.18, source: "GST 18% on financial services", verified: false}
+
+# Broker-specific components. Kept separate from the statutory baseline (spec §9 item 7).
+profiles:
+  statutory_baseline:
+    - {from: 2013-01-01, to: null, brokerage_rate: 0.0, brokerage_max_per_order: 0.0, dp_charge_per_sell: 0.0,
+       source: "no broker charges: statutory only", verified: true}
+  retail_delivery_generic:
+    - {from: 2013-01-01, to: null, brokerage_rate: 0.0, brokerage_max_per_order: 0.0, dp_charge_per_sell: 13.5,
+       source: "assumption: zero-brokerage delivery, typical CDSL DP charge INR 13.5 per scrip per sell day (pre-GST); not a specific broker",
+       verified: false}

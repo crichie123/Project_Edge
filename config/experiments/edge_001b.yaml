@@ -1,0 +1,7 @@
+experiment_id: EDGE-001B
+hypothesis: >
+  Adding a broad-market regime filter (Nifty LargeMidcap 250 price index above its rising 200-session EMA)
+  to EDGE-001A improves risk-adjusted net performance. Ablation of EDGE-001A; every other setting identical.
+overrides:
+  strategy:
+    regime_filter: true

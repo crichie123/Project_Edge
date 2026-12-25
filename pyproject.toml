@@ -1,0 +1,43 @@
+[project]
+name = "project-edge"
+version = "0.1.0"
+description = "Reproducible event-driven backtester for long-only NSE equity swing strategies (EDGE-001)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=2.2",
+    "numpy>=1.26",
+    "pyarrow>=15",
+    "pydantic>=2.6",
+    "PyYAML>=6.0",
+    "matplotlib>=3.8",
+    "tzdata>=2024.1",  # zoneinfo data on Windows (market-hours guard)
+]
+
+[project.scripts]
+project-edge = "project_edge.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "hypothesis>=6.100",
+    "ruff>=0.5",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/project_edge"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 130
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

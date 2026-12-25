@@ -1,0 +1,41 @@
+nse_mcp:
+  url: https://mcp.nseindia.in/bhavcopy/cm/mcp
+  landing_page: https://www.nseindia.in/nse-mcp
+  terms_note: >
+    Each tool description carries a SEBI disclaimer: "for educational and research purposes only".
+    No further published terms were found as of 2026-12-25; re-check before large acquisitions.
+  min_interval_seconds: 1.5              # sequential only; NSE's CDN returns 403 after parallel bursts
+  backoff_seconds: [30, 60, 120, 240]    # then stop the run (no workarounds)
+  timeout_seconds: 60
+  stock_chunk_months: 3                  # get_stock_history limit
+  index_chunk_months: 12                 # get_index_history limit
+  forbidden_tools: [force_gc]
+  user_agent: project-edge/0.1
+
+# Manual official files: downloaded by hand, imported with `project-edge data import --source <id> <file>`.
+# Formats are listed in docs/DATA_ACQUISITION.md. Nothing here is fetched automatically.
+manual_sources:
+  nse_bhavcopy:
+    description: NSE CM daily bhavcopy (sec_bhavdata_full or UDiFF BhavCopy_NSE_CM format)
+    where: nseindia.com > All Reports > Equities (daily archive)
+  nse_indices_membership:
+    description: Point-in-time Nifty LargeMidcap 250 membership, transcribed into data/reference/templates/membership.csv
+    where: niftyindices.com constituent lists + index reconstitution press releases
+  nse_indices_tri:
+    description: Nifty LargeMidcap 250 TRI history (CSV)
+    where: niftyindices.com > Reports > Historical Data > Total Returns Index
+  nse_indices_price:
+    description: Nifty LargeMidcap 250 price index history (CSV)
+    where: niftyindices.com > Reports > Historical Data > Price
+  nse_equity_list:
+    description: NSE securities list EQUITY_L.csv (symbol to ISIN)
+    where: nseindia.com > Market Data > Securities available for trading
+  nse_symbol_changes:
+    description: Symbol changes, converted to data/reference/templates/symbol_changes.csv
+    where: nseindia.com symbol change list
+  nse_holidays:
+    description: NSE trading holidays, converted to data/reference/templates/holidays.csv
+    where: nseindia.com holiday list
+  sectors:
+    description: Sector per ISIN (decision D-3), data/reference/templates/sectors.csv
+    where: niftyindices.com constituent files (Industry field)
