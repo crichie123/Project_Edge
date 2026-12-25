@@ -27,23 +27,51 @@ def _fmt(v) -> str:
     return html.escape(str(v))
 
 
+def _scroll(table_html: str) -> str:
+    """Wide tables scroll inside their own box so the page never scrolls sideways on a phone."""
+    return f"<div class='scroll'>{table_html}</div>"
+
+
 def _table(rows: list[tuple[str, object]]) -> str:
-    return "<table>" + "".join(f"<tr><th>{html.escape(k)}</th><td>{_fmt(v)}</td></tr>" for k, v in rows) + "</table>"
+    return _scroll("<table>" + "".join(f"<tr><th>{html.escape(k)}</th><td>{_fmt(v)}</td></tr>"
+                                       for k, v in rows) + "</table>")
 
 
-CSS = ("body{font-family:system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 16px;color:#222}"
-       "table{border-collapse:collapse;margin:1rem 0}th,td{border:1px solid #ccc;padding:4px 8px;text-align:left}"
-       ".warn{background:#fff4e0;border-left:4px solid #e0a000;padding:8px}.fail{color:#b00}.pass{color:#070}"
-       "img{max-width:100%}")
+_LIGHT = ("--bg:#f6f7f9;--surface:#fff;--fg:#1c2230;--muted:#5d6678;--line:#d9dde5;--warn-bg:#fff4e0;"
+          "--warn-line:#c98a00;--fail:#b3261e;--pass:#11804a;--link:#2f4fb5")
+_DARK = ("--bg:#12151c;--surface:#1a1e28;--fg:#e6e9f0;--muted:#9aa3b5;--line:#2d3342;--warn-bg:#2a2214;"
+         "--warn-line:#d9a63a;--fail:#ff8a80;--pass:#4cc488;--link:#8ea4ff;color-scheme:dark")
+CSS = (f":root{{{_LIGHT}}}@media (prefers-color-scheme:dark){{:root{{{_DARK}}}}}"
+       "*{box-sizing:border-box}"
+       "body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}"
+       "main{max-width:1000px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-right)) 40px "
+       "max(16px,env(safe-area-inset-left))}"
+       "h1{font-size:1.5rem;line-height:1.2;margin:.5rem 0 1rem}h2{font-size:1.1rem;margin:1.75rem 0 .5rem}"
+       "a{color:var(--link)}p,li{overflow-wrap:anywhere}"
+       ".scroll{overflow-x:auto;margin:.75rem 0;border:1px solid var(--line);border-radius:6px;background:var(--surface)}"
+       "table{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums}"
+       "th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}"
+       "tr:last-child th,tr:last-child td{border-bottom:0}th{color:var(--muted);font-weight:500}"
+       ".warn{background:var(--warn-bg);border-left:4px solid var(--warn-line);padding:8px 12px;border-radius:4px}"
+       ".warn ul{margin:.25rem 0 0;padding-left:1.2rem}.fail{color:var(--fail)}.pass{color:var(--pass)}"
+       "img{display:block;max-width:100%;height:auto;background:#fff;border-radius:6px;padding:4px}")  # charts are light PNGs
+
+
+def _page(title: str, body: str) -> str:
+    return (f"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+            f"<meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'>"
+            f"<title>{html.escape(title)}</title><style>{CSS}</style></head><body><main>{body}</main></body></html>")
 
 
 def quality_html(path: Path, gates, mode: str, dataset_meta: dict) -> None:
     rows = "".join(f"<tr><td>{g.number}</td><td>{html.escape(g.name)}</td><td class='{g.status}'>{g.status}</td>"
                    f"<td>{'yes' if g.required else 'no'}</td><td>{html.escape(g.detail)}</td></tr>" for g in gates)
-    path.write_text(f"<!doctype html><meta charset='utf-8'><title>Data quality</title><style>{CSS}</style>"
-                    f"<h1>Data-quality report</h1><p>Mode: <b>{mode}</b>. Dataset {html.escape(str(dataset_meta.get('version')))}"
-                    f" ({dataset_meta.get('first_session')} → {dataset_meta.get('last_session')}).</p>"
-                    f"<table><tr><th>#</th><th>Gate</th><th>Status</th><th>Required</th><th>Detail</th></tr>{rows}</table>",
+    path.write_text(_page("Data quality",
+                          f"<h1>Data-quality report</h1><p>Mode: <b>{mode}</b>. Dataset "
+                          f"{html.escape(str(dataset_meta.get('version')))}"
+                          f" ({dataset_meta.get('first_session')} → {dataset_meta.get('last_session')}).</p>"
+                          + _scroll(f"<table><tr><th>#</th><th>Gate</th><th>Status</th><th>Required</th>"
+                                    f"<th>Detail</th></tr>{rows}</table>")),
                     encoding="utf-8")
 
 
@@ -103,7 +131,7 @@ def _df_table(df: pd.DataFrame) -> str:
     head = "".join(f"<th>{html.escape(str(c))}</th>" for c in df.columns)
     body = "".join("<tr>" + "".join(f"<td>{_fmt(v)}</td>" for v in row) + "</tr>"
                    for row in df.itertuples(index=False))
-    return f"<table><tr>{head}</tr>{body}</table>"
+    return _scroll(f"<table><tr>{head}</tr>{body}</table>")
 
 
 def walk_forward_outputs(out: Path, table: pd.DataFrame, trades: pd.DataFrame, consistency: dict, meta: dict,
@@ -122,9 +150,9 @@ def walk_forward_outputs(out: Path, table: pd.DataFrame, trades: pd.DataFrame, c
                  ("Run end", meta["end"]), ("Out-of-sample", meta["oos"]),
                  ("Windows", f"train {meta['train_months']}m / test {meta['test_months']}m / step {meta['step_months']}m"),
                  ("Cost model verified", "yes" if meta["cost_verified"] else "no (approximate)")]
-    (out / "walk_forward.html").write_text(
-        f"<!doctype html><meta charset='utf-8'><title>{html.escape(meta['experiment_id'])} walk-forward</title>"
-        f"<style>{CSS}</style><h1>{html.escape(meta['experiment_id'])} — walk-forward</h1>"
+    (out / "walk_forward.html").write_text(_page(
+        f"{meta['experiment_id']} walk-forward",
+        f"<h1>{html.escape(meta['experiment_id'])} — walk-forward</h1>"
         f"<p class='warn'><b>{DISCLAIMER}</b></p>"
         + (f"<div class='warn'><b>Warnings and limitations</b><ul>{warn}</ul></div>" if warn else "")
         + "<h2>Run</h2>" + _table(meta_rows)
@@ -132,7 +160,7 @@ def walk_forward_outputs(out: Path, table: pd.DataFrame, trades: pd.DataFrame, c
         + "<h2>Test windows</h2><p>Each window is an independent backtest starting flat with the initial capital; "
           "positions open at the window end are marked to market. Training windows fit nothing (fixed parameters).</p>"
         + _df_table(table)
-        + "<p>Data quality: see <a href='data_quality_report.html'>data_quality_report.html</a>.</p>",
+        + "<p>Data quality: see <a href='data_quality_report.html'>data_quality_report.html</a>.</p>"),
         encoding="utf-8")
 
 
@@ -166,9 +194,8 @@ def write_outputs(out: Path, frames: dict[str, pd.DataFrame], summary: dict, ben
                  ("Slippage (bps/side)", meta["slippage_bps"]),
                  ("Cost model verified", "yes" if meta["cost_verified"] else "no (approximate)")]
     bench_rows = [("Status", bench_status)] + [(k, v) for k, v in bench.items()]
-    html_doc = (
-        f"<!doctype html><meta charset='utf-8'><title>{html.escape(meta['experiment_id'])} summary</title>"
-        f"<style>{CSS}</style><h1>{html.escape(meta['experiment_id'])} — experiment summary</h1>"
+    html_doc = _page(f"{meta['experiment_id']} summary", (
+        f"<h1>{html.escape(meta['experiment_id'])} — experiment summary</h1>"
         f"<p class='warn'><b>{DISCLAIMER}</b></p>"
         + (f"<div class='warn'><b>Warnings and limitations</b><ul>{warn}</ul></div>" if warn else "")
         + "<h2>Run</h2>" + _table(meta_rows)
@@ -179,5 +206,5 @@ def write_outputs(out: Path, frames: dict[str, pd.DataFrame], summary: dict, ben
         + "".join(f"<h2>{t}</h2><img src='{f}'>" for t, f in [
             ("Equity curve", "equity_curve.png"), ("Drawdown", "drawdown.png"),
             ("Monthly returns", "monthly_returns_heatmap.png"), ("Benchmark comparison", "benchmark_comparison.png")])
-        + "<p>Data quality: see <a href='data_quality_report.html'>data_quality_report.html</a>.</p>")
+        + "<p>Data quality: see <a href='data_quality_report.html'>data_quality_report.html</a>.</p>"))
     (out / "experiment_summary.html").write_text(html_doc, encoding="utf-8")

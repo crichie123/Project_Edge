@@ -122,6 +122,13 @@ def _summary(run_dir):
     return json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
 
 
+def _assert_mobile(page):
+    """Phone-safe report: viewport meta, every table inside its own horizontal scroller, theme-aware colours."""
+    text = page.read_text(encoding="utf-8")
+    assert "name='viewport'" in text and "prefers-color-scheme:dark" in text
+    assert text.count("<table>") == text.count("<div class='scroll'><table>") > 0
+
+
 def test_backtest_is_sealed_and_reports_partitions(repo, capsys):
     _short_periods(repo)
     assert cli.main(["data", "build"]) == 0
@@ -138,6 +145,8 @@ def test_backtest_is_sealed_and_reports_partitions(repo, capsys):
     assert parts.loc["validation", "status"] == "complete"
     assert parts.loc["out_of_sample", "status"] == "sealed"
     assert "Partitions" in (run / "experiment_summary.html").read_text(encoding="utf-8")
+    for page in (run / "experiment_summary.html", run / "data_quality_report.html"):
+        _assert_mobile(page)
 
 
 def test_walkforward_writes_outputs_and_oos_is_once_only(repo, capsys):
@@ -155,6 +164,7 @@ def test_walkforward_writes_outputs_and_oos_is_once_only(repo, capsys):
     assert list(table.test_start) == ["2023-02-01", "2023-04-01", "2023-06-01", "2023-08-01"]
     assert list(table.status) == ["complete", "complete", "complete", "partial"]   # last cut at the 2023-08-31 seal
     assert _summary(run)["consistency"]["complete_windows"] == 3
+    _assert_mobile(run / "walk_forward.html")
     assert any("partial" in w for w in _summary(run)["warnings"])
     assert "| exploratory-wf |" in (repo / "EXPERIMENT_REGISTRY.md").read_text(encoding="utf-8")
 

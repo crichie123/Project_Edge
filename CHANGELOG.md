@@ -8,6 +8,7 @@
 - Analytics and reporting; experiment registry.
 - Step 10b: sealed out-of-sample partition (`--final-oos`, once per experiment and run kind), per-partition
   metrics in every backtest, `walkforward` command with independent test windows.
+- Mobile-friendly HTML reports: viewport meta, horizontally scrolling tables, light/dark colours.
 - 97 tests.
 - Bugs that tests caught before any real run:
   - four `DataFrame.isin` attribute/column confusions (symbol map, UDiFF bhavcopy parser, sector lookup);
