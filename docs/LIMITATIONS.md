@@ -18,5 +18,6 @@
   - demerged shares are not tracked (their value is credited as cash);
   - dividends are not reinvested, and tax is ignored.
 - **Single benchmark.** The Nifty LargeMidcap 250 TRI is the only benchmark.
-- **No per-partition or walk-forward reporting yet** (IMPLEMENTATION_PLAN step 10b).
+- **Few walk-forward windows.** While OOS is sealed there is one complete 6-month test window (plus one
+  partial window). Even with OOS unlocked there are only about four, which is too few to judge consistency.
 - **No live trading.** The tool never trades, and results do not show that live performance will match.

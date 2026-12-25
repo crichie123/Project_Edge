@@ -27,7 +27,7 @@
 
 ## Tests
 
-Run with `uv run pytest`. All 88 pass as of 2026-12-25.
+Run with `uv run pytest`. All 97 pass as of 2026-12-25.
 
 - **unit**: indicators (EMA, Wilder ATR, segments, no look-ahead across splits) and metrics.
 - **property (Hypothesis)**: the trailing stop never decreases; sized quantity is ≥ 0 and within cash.

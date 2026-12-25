@@ -94,3 +94,77 @@ def test_import_rejects_unknown_source_and_changed_file(repo, tmp_path):
 def test_acquire_dry_run_uses_membership(repo, capsys):
     assert cli.main(["data", "acquire", "--source", "nse_mcp", "--dry-run", "--force"]) == 0
     assert "AAA, BBB, CCC" in capsys.readouterr().out
+
+
+SHORT_PERIODS = """periods:
+  evaluation_start: 2022-11-01
+  evaluation_end: null
+  partitions:
+    - {name: development, start: 2022-11-01, end: 2023-05-31}
+    - {name: validation, start: 2023-06-01, end: 2023-08-31}
+    - {name: out_of_sample, start: 2023-09-01, end: null}
+  walk_forward: {train_months: 3, test_months: 2, step_months: 2}
+"""
+
+
+def _short_periods(root):
+    """Shrink the D-2 periods so the synthetic history (2022-01 .. 2023-12) has a sealed OOS tail."""
+    import re
+    p = root / "config" / "project.yaml"
+    text = p.read_text(encoding="utf-8")
+    new = re.sub(r"periods:.*?walk_forward:[^\n]*\n", SHORT_PERIODS, text, count=1, flags=re.S)
+    assert new != text
+    p.write_text(new, encoding="utf-8")
+
+
+def _summary(run_dir):
+    import json
+    return json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+
+
+def test_backtest_is_sealed_and_reports_partitions(repo, capsys):
+    _short_periods(repo)
+    assert cli.main(["data", "build"]) == 0
+    assert cli.main(["backtest", "--experiment", "EDGE-001A", "--exploratory", "--force"]) == 0
+    run = next((repo / "outputs" / "experiments" / "EDGE-001A").iterdir())
+    s = _summary(run)
+    assert s["meta"]["end"] == "2023-08-31" and s["meta"]["oos"] == "sealed"
+    assert any("sealed" in w for w in s["warnings"])
+    import pandas as pd
+    daily = pd.read_csv(run / "daily_portfolio.csv")
+    assert daily.date.max() <= "2023-08-31"
+    parts = pd.read_csv(run / "partitions.csv").set_index("partition")
+    assert parts.loc["development", "status"] == "complete"
+    assert parts.loc["validation", "status"] == "complete"
+    assert parts.loc["out_of_sample", "status"] == "sealed"
+    assert "Partitions" in (run / "experiment_summary.html").read_text(encoding="utf-8")
+
+
+def test_walkforward_writes_outputs_and_oos_is_once_only(repo, capsys):
+    _short_periods(repo)
+    assert cli.main(["data", "build"]) == 0
+    capsys.readouterr()
+    assert cli.main(["walkforward", "--experiment", "EDGE-001A", "--exploratory", "--force"]) == 0
+    assert "walk-forward" in capsys.readouterr().out
+    run = next((repo / "outputs" / "experiments" / "EDGE-001A").iterdir())
+    assert run.name.endswith("_wf")
+    assert {"walk_forward.csv", "walk_forward.html", "summary.json", "data_quality_report.html"} <= {
+        p.name for p in run.iterdir()}
+    import pandas as pd
+    table = pd.read_csv(run / "walk_forward.csv")
+    assert list(table.test_start) == ["2023-02-01", "2023-04-01", "2023-06-01", "2023-08-01"]
+    assert list(table.status) == ["complete", "complete", "complete", "partial"]   # last cut at the 2023-08-31 seal
+    assert _summary(run)["consistency"]["complete_windows"] == 3
+    assert any("partial" in w for w in _summary(run)["warnings"])
+    assert "| exploratory-wf |" in (repo / "EXPERIMENT_REGISTRY.md").read_text(encoding="utf-8")
+
+    # --final-oos unlocks once per experiment and run kind; a repeat needs --repeat-oos
+    wf_oos = ["walkforward", "--experiment", "EDGE-001A", "--exploratory", "--force", "--final-oos"]
+    assert cli.main(wf_oos) == 0
+    assert cli.main(wf_oos) == cli.EXIT_ERROR
+    assert "already unlocked" in capsys.readouterr().err
+    assert cli.main(wf_oos + ["--repeat-oos"]) == 0
+    # the backtest kind has its own once-only record
+    assert cli.main(["backtest", "--experiment", "EDGE-001A", "--exploratory", "--force", "--final-oos"]) == 0
+    registry = (repo / "EXPERIMENT_REGISTRY.md").read_text(encoding="utf-8")
+    assert registry.count("| exploratory-wf+oos |") == 2 and registry.count("| exploratory+oos |") == 1

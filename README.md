@@ -30,8 +30,13 @@ uv run project-edge data validate --strict                 # exit 3 if any requi
 uv run project-edge backtest --experiment EDGE-001A        # refuses (exit 3) unless gates pass
 uv run project-edge backtest --experiment EDGE-001A --exploratory
 uv run project-edge backtest --experiment EDGE-001A --cost-multiplier 2 --slippage-bps 20   # stress run
+uv run project-edge walkforward --experiment EDGE-001A --exploratory   # one backtest per 6-month test window
 uv run project-edge report --experiment EDGE-001A
 ```
+
+The out-of-sample partition (2025-07-01 onward) is **sealed**: `backtest` and `walkforward` stop at 2025-06-30.
+Pass `--final-oos` to include it. That is allowed once per experiment and run kind; the registry records it,
+and a second unlock is refused unless you also pass `--repeat-oos`.
 
 `scripts/run.py` runs the same CLI without the installed entry point. Exit codes: `0` ok, `1` error, `3` strict
 data-quality gates failed.
@@ -69,4 +74,4 @@ is tested on a synthetic dataset.
 - a sector source (D-3)
 - verified cost rates
 
-Per-partition and walk-forward reporting is not built yet. See `IMPLEMENTATION_PLAN.md` and `DECISIONS.md`.
+Per-partition metrics (`partitions.csv`) and walk-forward reporting (`walk_forward.html`) are built (step 10b).

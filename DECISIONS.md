@@ -37,6 +37,15 @@ The user's instruction was "go with the defaults".
     bhavcopy. Otherwise it is `NSE:<symbol>`, and gate 9 fails.
 11. **Unknown corporate actions** (NCRPS, demergers, rights) are flagged `review` and are not applied until an
     entry in `config/corporate_action_overrides.yaml` resolves them. Gate 8 fails while any remain.
+12. **OOS seal (2026-12-25, user choice).** `backtest` and `walkforward` end the day before `out_of_sample`
+    starts. `--final-oos` unlocks it; the registry records the unlock (mode `…+oos`), and a second unlock for
+    the same experiment and run kind is refused unless `--repeat-oos` is passed. A separate flag is used
+    instead of `--force`, which already means "allow during market hours".
+13. **Walk-forward windows are independent runs (2026-12-25, user choice).** Each test window starts flat with
+    the initial capital; positions open at its end are marked to market, not closed. Partial windows are
+    reported but excluded from the consistency counts.
+14. **Partitions are slices of one continuous run.** Returns are measured from the prior close; trades are
+    attributed by exit date.
 
 ## Contamination note
 

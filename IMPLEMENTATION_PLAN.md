@@ -1,6 +1,6 @@
 # Implementation plan (spec v1.1 §21)
 
-Status as of 2026-12-25. "Done" means code and tests exist and pass (`uv run pytest`: 88 passed;
+Status as of 2026-12-25. "Done" means code and tests exist and pass (`uv run pytest`: 97 passed;
 `ruff check`: clean). It does not mean the step has been run on real data.
 
 | Step | Scope | Status |
@@ -15,8 +15,8 @@ Status as of 2026-12-25. "Done" means code and tests exist and pass (`uv run pyt
 | 8 | Execution: next-open entry, gap rules, stops (gap and intraday), trailing stop, time exit, locked bars, costs and slippage | Done |
 | 9 | Portfolio: sizing (risk, allocation, cash, liquidity), aggregate-risk cap, sector cap (only when sectors are known), corporate actions while held | Done |
 | 10 | Analytics: metrics, TRI benchmark, CSV/JSON/HTML outputs, charts, registry | Done |
-| 10b | **Per-partition metrics and the walk-forward runner** (D-2) | **Not built.** Periods are validated in config, but runs cover `evaluation_start → evaluation_end` only |
-| 11 | Tests: unit, property (Hypothesis), integration, data quality, CLI end-to-end | Done (88) |
+| 10b | **Per-partition metrics and the walk-forward runner** (D-2) | Done. `backtest` ends before the sealed out-of-sample partition and writes `partitions.csv`; `walkforward` runs one independent backtest per test window. `--final-oos` unlocks OOS once per experiment and run kind |
+| 11 | Tests: unit, property (Hypothesis), integration, data quality, CLI end-to-end | Done (97) |
 | 12 | Documentation and final report | Done (this file, README, DECISIONS, docs/) |
 
 ## Before the first strict run
@@ -28,5 +28,4 @@ Status as of 2026-12-25. "Done" means code and tests exist and pass (`uv run pyt
 5. Choose a sector source (D-3), or record a decision to waive the sector cap in strict mode.
 6. Verify every rate in `config/costs.yaml` against its circular and set `verified: true`.
 7. Resolve every corporate action marked `review` through the overrides file.
-8. Build per-partition metrics and the walk-forward runner (step 10b).
-9. Run `data validate --strict` until it exits 0. Then run EDGE-001A, then EDGE-001B.
+8. Run `data validate --strict` until it exits 0. Then run EDGE-001A, then EDGE-001B.

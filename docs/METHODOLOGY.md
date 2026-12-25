@@ -44,8 +44,21 @@ These are summarised here; the full rules are in EXECUTION_MODEL.md.
 | validation | 2024-07-01 → 2025-06-30 |
 | out_of_sample | 2025-07-01 → latest; used **once** |
 
-Walk-forward: 24 months of training, 6 months of testing, stepping 6 months. Per-partition and walk-forward
-reporting is not built yet (IMPLEMENTATION_PLAN step 10b).
+**OOS seal.** Runs end on the day before `out_of_sample` starts (2025-06-30) unless `--final-oos` is passed.
+The first unlock per experiment and run kind is recorded in the registry (mode `…+oos`); a second one is
+refused without `--repeat-oos`.
+
+**Partitions** are slices of one continuous backtest (`partitions.csv`). A partition's return is measured from
+the NAV at the close before its first session. Trades are counted in the partition of their exit date, costs
+by date. Status: `complete`, `partial` (the run covers only part of it), `sealed` or `outside_run`.
+
+**Walk-forward**: 24 months of training, 6 months of testing, stepping 6 months, from 2022-11-01. EDGE-001 has
+fixed parameters, so the training window fits nothing; it only sets where testing starts (first test window
+2024-11-01 → 2025-04-30). Each test window is an **independent** backtest that starts flat with the initial
+capital; positions still open at its end are marked to market. A window cut short by the run end is `partial`
+and is left out of the consistency counts (complete windows, positive windows, median and worst window
+return, worst window drawdown). With the seal in place there is one complete window and one partial window;
+the full test needs `--final-oos`.
 
 ## Metrics
 - CAGR, annual volatility, Sharpe and Sortino (risk-free rate 6.5%), and Calmar.

@@ -181,15 +181,34 @@ def _append_registry(root: Path, row: dict) -> None:
         f.write("| " + " | ".join(str(row.get(c, "")) for c in cols) + " |\n")
 
 
-def cmd_backtest(root: Path, args) -> int:
-    import pandas as pd
+def _oos_unlocked(root: Path, cfg, args, kind: str) -> bool:
+    """--final-oos unlocks the sealed out-of-sample partition once per experiment and run kind; the registry is
+    the record. A second unlock needs --repeat-oos."""
+    if not args.final_oos:
+        return False
+    reg = root / "EXPERIMENT_REGISTRY.md"
+    wf = kind == "walkforward"
+    prior = []
+    if reg.exists():
+        for line in reg.read_text(encoding="utf-8").splitlines():
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) > 2 and cells[1] == cfg.experiment_id and cells[2].endswith("+oos") \
+                    and ("-wf" in cells[2]) == wf:
+                prior.append(cells[0])
+    if prior and not args.repeat_oos:
+        raise ConfigError(f"the out-of-sample partition was already unlocked for {cfg.experiment_id} {kind} "
+                          f"(run {prior[0]}); it is meant to be used once. Pass --repeat-oos to override "
+                          "(recorded in the registry).")
+    return True
 
-    from project_edge.analytics import benchmark, metrics, reports
+
+def _prepare(root: Path, args, kind: str):
+    """Shared by backtest and walkforward: gates, mode, cost model, market data, sealed run end."""
     from project_edge.data.dataset import load
     from project_edge.data.quality import strict_ok
-    from project_edge.engine.backtester import Backtester, to_frames
     from project_edge.engine.market_data import build_market_data
     from project_edge.execution.costs import CostModel
+    from project_edge.validation.walk_forward import run_end
 
     _guard_market_hours(root, args.force)
     cfg = load_experiment(root, args.experiment)
@@ -200,49 +219,123 @@ def cmd_backtest(root: Path, args) -> int:
         _print_gates([g for g in gates if g.blocks_strict])
         print("refused: strict data-quality gates failed. Fix the data, or rerun with --exploratory "
               "(outputs are labelled incomplete).")
-        return EXIT_GATES
-    mode = "strict" if ok else "exploratory"
-    mult = args.cost_multiplier if args.cost_multiplier is not None else cfg.execution.cost_multiplier
-    slip = args.slippage_bps if args.slippage_bps is not None else cfg.execution.slippage_bps
+        return None
+    unlock = _oos_unlocked(root, cfg, args, kind)
+    mult = getattr(args, "cost_multiplier", None)
+    slip = getattr(args, "slippage_bps", None)
+    mult = mult if mult is not None else cfg.execution.cost_multiplier
+    slip = slip if slip is not None else cfg.execution.slippage_bps
     cm = CostModel.from_file(root / "config" / "costs.yaml", cfg.execution.cost_profile, mult, slip)
-
     md, _ = build_market_data(ds, cfg)
-    start, end = cfg.periods.evaluation_start, cfg.periods.evaluation_end
-    res = Backtester(cfg, md, cm, start, end).run()
+    end = run_end(cfg.periods, md.sessions[-1], unlock)
+    return {"cfg": cfg, "ds": ds, "gates": gates, "mode": "strict" if ok else "exploratory", "cm": cm, "md": md,
+            "end": end, "unlock": unlock, "mult": mult, "slip": slip}
+
+
+def _common_warnings(p: dict) -> list[str]:
+    w = []
+    if p["mode"] == "exploratory":
+        w.append("EXPLORATORY RUN — data incomplete; not valid research evidence. Failing gates: "
+                 + ", ".join(f"{g.number} {g.name} ({g.status})" for g in p["gates"] if g.blocks_strict))
+    if p["unlock"]:
+        w.append("OUT-OF-SAMPLE UNLOCKED (--final-oos): this run includes the frozen out-of-sample partition.")
+    else:
+        w.append(f"Out-of-sample partition sealed: run ends {p['end']}.")
+    if p["ds"].sectors is None:
+        w.append("Sector cap not applied (decision D-3 open: no point-in-time sector source).")
+    if not p["cm"].verified:
+        w.append("Cost model contains unverified rates (config/costs.yaml).")
+    return w
+
+
+def _run_meta(root: Path, p: dict, run_kind: str):
+    import pandas as pd
+    cfg = p["cfg"]
+    chash = config_hash(cfg)
+    run_at = pd.Timestamp.now(tz="UTC")
+    run_id = f"{run_at.strftime('%Y%m%dT%H%M%SZ')}_{chash[:8]}" + ("_wf" if run_kind == "walkforward" else "")
+    mode = p["mode"] + ("-wf" if run_kind == "walkforward" else "") + ("+oos" if p["unlock"] else "")
+    meta = {"experiment_id": cfg.experiment_id, "run_id": run_id, "mode": mode, "run_at": run_at.isoformat(),
+            "git_commit": _git_commit(root), "config_hash": chash, "dataset": p["ds"].meta,
+            "start": str(cfg.periods.evaluation_start), "end": str(p["end"]),
+            "oos": "unlocked" if p["unlock"] else "sealed", "cost_profile": cfg.execution.cost_profile,
+            "cost_multiplier": p["mult"], "slippage_bps": p["slip"], "cost_verified": p["cm"].verified}
+    return meta, chash
+
+
+def cmd_backtest(root: Path, args) -> int:
+    from project_edge.analytics import benchmark, metrics, reports
+    from project_edge.engine.backtester import Backtester, to_frames
+    from project_edge.validation.walk_forward import partition_table
+
+    p = _prepare(root, args, "backtest")
+    if p is None:
+        return EXIT_GATES
+    cfg, ds, start, end = p["cfg"], p["ds"], p["cfg"].periods.evaluation_start, p["end"]
+    res = Backtester(cfg, p["md"], p["cm"], start, end).run()
     frames = to_frames(res)
     ppy, rf = cfg.analytics.periods_per_year, cfg.analytics.risk_free_rate
     summ = metrics.summary(frames["daily_portfolio"], frames["trade_ledger"], frames["cost_breakdown"], rf, ppy)
     aligned, bstatus = benchmark.align(frames["daily_portfolio"], ds.tri)
     bench = benchmark.compare(aligned, ppy) if aligned is not None else {}
+    parts = partition_table(frames, cfg.periods, start, end, rf, ppy)
 
-    chash = config_hash(cfg)
-    run_at = pd.Timestamp.now(tz="UTC")
-    run_id = f"{run_at.strftime('%Y%m%dT%H%M%SZ')}_{chash[:8]}"
-    warnings = []
-    if mode == "exploratory":
-        warnings.append("EXPLORATORY RUN — data incomplete; not valid research evidence. Failing gates: "
-                        + ", ".join(f"{g.number} {g.name} ({g.status})" for g in gates if g.blocks_strict))
-    if ds.sectors is None:
-        warnings.append("Sector cap not applied (decision D-3 open: no point-in-time sector source).")
-    if not cm.verified:
-        warnings.append("Cost model contains unverified rates (config/costs.yaml).")
+    meta, chash = _run_meta(root, p, "backtest")
+    warnings = _common_warnings(p)
     if res.open_positions:
         warnings.append(f"{len(res.open_positions)} positions still open at the end; marked to market, not closed.")
     if res.exceptions:
         warnings.append(f"{len(res.exceptions)} execution exceptions recorded (see exceptions.csv).")
-    meta = {"experiment_id": cfg.experiment_id, "run_id": run_id, "mode": mode, "run_at": run_at.isoformat(),
-            "git_commit": _git_commit(root), "config_hash": chash, "dataset": ds.meta, "start": str(start),
-            "end": str(end or ds.meta.get("last_session")), "cost_profile": cfg.execution.cost_profile,
-            "cost_multiplier": mult, "slippage_bps": slip, "cost_verified": cm.verified}
-    out = root / "outputs" / "experiments" / cfg.experiment_id / run_id
-    reports.write_outputs(out, frames, summ, bench, bstatus, meta, gates, warnings, aligned)
-    _append_registry(root, {"run_id": run_id, "experiment_id": cfg.experiment_id, "mode": mode,
+    out = root / "outputs" / "experiments" / cfg.experiment_id / meta["run_id"]
+    reports.write_outputs(out, frames, summ, bench, bstatus, meta, p["gates"], warnings, aligned, parts)
+    _append_registry(root, {"run_id": meta["run_id"], "experiment_id": cfg.experiment_id, "mode": meta["mode"],
                             "dataset": ds.meta.get("version"), "config_hash": chash[:12], "commit": meta["git_commit"],
-                            "cost_mult": mult, "slip_bps": slip, "cagr": f"{summ['cagr']:.4f}",
+                            "cost_mult": p["mult"], "slip_bps": p["slip"], "cagr": f"{summ['cagr']:.4f}",
                             "max_dd": f"{summ['max_drawdown']:.4f}", "trades": summ.get("total_trades", 0),
                             "output": out.relative_to(root).as_posix()})
-    print(f"{mode} run {run_id}: CAGR {summ['cagr']:.2%}, max DD {summ['max_drawdown']:.2%}, "
-          f"{summ.get('total_trades', 0)} trades -> {out.relative_to(root)}")
+    print(f"{meta['mode']} run {meta['run_id']} ({start} -> {end}): CAGR {summ['cagr']:.2%}, "
+          f"max DD {summ['max_drawdown']:.2%}, {summ.get('total_trades', 0)} trades -> {out.relative_to(root)}")
+    return EXIT_OK
+
+
+def cmd_walkforward(root: Path, args) -> int:
+    from project_edge.analytics import reports
+    from project_edge.validation.walk_forward import consistency, run_windows, windows
+
+    p = _prepare(root, args, "walkforward")
+    if p is None:
+        return EXIT_GATES
+    cfg, end = p["cfg"], p["end"]
+    wins = windows(cfg.periods, end)
+    if not wins:
+        raise ConfigError(f"no walk-forward test window starts on or before {end} "
+                          f"(first test window starts {cfg.periods.walk_forward.train_months} months after "
+                          f"{cfg.periods.evaluation_start})")
+    ppy, rf = cfg.analytics.periods_per_year, cfg.analytics.risk_free_rate
+    table, trades, still_open = run_windows(cfg, p["md"], p["cm"], wins, rf, ppy)
+    cons = consistency(table)
+
+    meta, chash = _run_meta(root, p, "walkforward")
+    wf = cfg.periods.walk_forward
+    meta.update(train_months=wf.train_months, test_months=wf.test_months, step_months=wf.step_months)
+    warnings = _common_warnings(p)
+    partial = [int(w) for w in table.window[table.status != "complete"]] if len(table) else []
+    if partial:
+        warnings.append(f"Windows {partial} are partial or empty and excluded from the consistency counts.")
+    if still_open:
+        warnings.append(f"{len(still_open)} positions open at window ends; marked to market, not closed.")
+    out = root / "outputs" / "experiments" / cfg.experiment_id / meta["run_id"]
+    reports.walk_forward_outputs(out, table, trades, cons, meta, p["gates"], warnings)
+    worst = cons.get("worst_window_drawdown")
+    _append_registry(root, {"run_id": meta["run_id"], "experiment_id": cfg.experiment_id, "mode": meta["mode"],
+                            "dataset": p["ds"].meta.get("version"), "config_hash": chash[:12],
+                            "commit": meta["git_commit"], "cost_mult": p["mult"], "slip_bps": p["slip"],
+                            "cagr": "", "max_dd": f"{worst:.4f}" if worst is not None else "",
+                            "trades": int(table.total_trades.fillna(0).sum()) if "total_trades" in table else 0,
+                            "output": out.relative_to(root).as_posix()})
+    print(f"{meta['mode']} walk-forward {meta['run_id']}: {len(wins)} windows to {end}, "
+          f"{cons.get('positive_windows', 0)}/{cons['complete_windows']} complete windows positive "
+          f"-> {out.relative_to(root)}")
     return EXIT_OK
 
 
@@ -296,6 +389,16 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--slippage-bps", type=float)
     b.add_argument("--force", action="store_true", help="allow during market hours")
     b.set_defaults(func=cmd_backtest)
+
+    w = sub.add_parser("walkforward", help="independent backtest per walk-forward test window (spec §11.1)")
+    w.add_argument("--experiment", required=True)
+    w.add_argument("--exploratory", action="store_true", help="run despite failing gates; outputs labelled")
+    w.add_argument("--force", action="store_true", help="allow during market hours")
+    w.set_defaults(func=cmd_walkforward)
+    for sp in (b, w):
+        sp.add_argument("--final-oos", action="store_true",
+                        help="unlock the sealed out-of-sample partition (once per experiment; recorded)")
+        sp.add_argument("--repeat-oos", action="store_true", help="allow a second --final-oos unlock")
 
     r = sub.add_parser("report", help="list the outputs of the latest (or given) run")
     r.add_argument("--experiment", required=True)

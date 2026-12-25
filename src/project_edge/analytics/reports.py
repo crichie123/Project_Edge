@@ -97,8 +97,48 @@ def charts(out: Path, daily: pd.DataFrame, aligned: pd.DataFrame | None, monthly
     plt.close(fig)
 
 
+def _df_table(df: pd.DataFrame) -> str:
+    if df is None or df.empty:
+        return "<p>Not available.</p>"
+    head = "".join(f"<th>{html.escape(str(c))}</th>" for c in df.columns)
+    body = "".join("<tr>" + "".join(f"<td>{_fmt(v)}</td>" for v in row) + "</tr>"
+                   for row in df.itertuples(index=False))
+    return f"<table><tr>{head}</tr>{body}</table>"
+
+
+def walk_forward_outputs(out: Path, table: pd.DataFrame, trades: pd.DataFrame, consistency: dict, meta: dict,
+                         gates, warnings: list[str]) -> None:
+    out.mkdir(parents=True, exist_ok=False)  # never overwrite an earlier run
+    table.to_csv(out / "walk_forward.csv", index=False)
+    trades.to_csv(out / "walk_forward_trades.csv", index=False)
+    (out / "summary.json").write_text(json.dumps({"meta": meta, "consistency": consistency, "warnings": warnings,
+                                                  "windows": table.to_dict("records")}, indent=2, default=str),
+                                      encoding="utf-8")
+    quality_html(out / "data_quality_report.html", gates, meta["mode"], meta["dataset"])
+    warn = "".join(f"<li>{html.escape(w)}</li>" for w in warnings)
+    meta_rows = [("Experiment", meta["experiment_id"]), ("Run ID", meta["run_id"]), ("Mode", meta["mode"]),
+                 ("Run timestamp (UTC)", meta["run_at"]), ("Code commit", meta["git_commit"]),
+                 ("Config hash", meta["config_hash"]), ("Dataset version", meta["dataset"].get("version")),
+                 ("Run end", meta["end"]), ("Out-of-sample", meta["oos"]),
+                 ("Windows", f"train {meta['train_months']}m / test {meta['test_months']}m / step {meta['step_months']}m"),
+                 ("Cost model verified", "yes" if meta["cost_verified"] else "no (approximate)")]
+    (out / "walk_forward.html").write_text(
+        f"<!doctype html><meta charset='utf-8'><title>{html.escape(meta['experiment_id'])} walk-forward</title>"
+        f"<style>{CSS}</style><h1>{html.escape(meta['experiment_id'])} — walk-forward</h1>"
+        f"<p class='warn'><b>{DISCLAIMER}</b></p>"
+        + (f"<div class='warn'><b>Warnings and limitations</b><ul>{warn}</ul></div>" if warn else "")
+        + "<h2>Run</h2>" + _table(meta_rows)
+        + "<h2>Consistency (complete windows only)</h2>" + _table(list(consistency.items()))
+        + "<h2>Test windows</h2><p>Each window is an independent backtest starting flat with the initial capital; "
+          "positions open at the window end are marked to market. Training windows fit nothing (fixed parameters).</p>"
+        + _df_table(table)
+        + "<p>Data quality: see <a href='data_quality_report.html'>data_quality_report.html</a>.</p>",
+        encoding="utf-8")
+
+
 def write_outputs(out: Path, frames: dict[str, pd.DataFrame], summary: dict, bench: dict, bench_status: str,
-                  meta: dict, gates, warnings: list[str], aligned: pd.DataFrame | None) -> None:
+                  meta: dict, gates, warnings: list[str], aligned: pd.DataFrame | None,
+                  partitions: pd.DataFrame | None = None) -> None:
     out.mkdir(parents=True, exist_ok=False)  # never overwrite an earlier run
     for name, df in frames.items():
         df.to_csv(out / f"{name}.csv", index=False)
@@ -107,6 +147,8 @@ def write_outputs(out: Path, frames: dict[str, pd.DataFrame], summary: dict, ben
     annual = period_returns(daily, "YE")
     monthly.to_csv(out / "monthly_returns.csv", index=False)
     annual.to_csv(out / "annual_returns.csv", index=False)
+    if partitions is not None:
+        partitions.to_csv(out / "partitions.csv", index=False)
     (out / "summary.json").write_text(json.dumps({"meta": meta, "summary": summary, "benchmark": bench,
                                                   "benchmark_status": bench_status, "warnings": warnings},
                                                  indent=2, default=str), encoding="utf-8")
@@ -132,6 +174,8 @@ def write_outputs(out: Path, frames: dict[str, pd.DataFrame], summary: dict, ben
         + "<h2>Run</h2>" + _table(meta_rows)
         + f"<h2>Key metrics</h2><p>Annualized figures {n_obs}.</p>" + _table(list(summary.items()))
         + "<h2>Benchmark</h2>" + _table(bench_rows)
+        + ("<h2>Partitions</h2><p>Slices of this run; trades counted by exit date.</p>" + _df_table(partitions)
+           if partitions is not None else "")
         + "".join(f"<h2>{t}</h2><img src='{f}'>" for t, f in [
             ("Equity curve", "equity_curve.png"), ("Drawdown", "drawdown.png"),
             ("Monthly returns", "monthly_returns_heatmap.png"), ("Benchmark comparison", "benchmark_comparison.png")])
